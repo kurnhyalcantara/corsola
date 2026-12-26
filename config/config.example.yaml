@@ -1,0 +1,38 @@
+# Salin ke config/config.yaml, lalu sesuaikan:
+#   cp config/config.example.yaml config/config.yaml
+# config.yaml tidak di-commit karena memuat secret.
+app:
+  name: corsola
+  env: dev # dev | stag | prod
+  error_type_url: "" # mis. https://corsola.bank.com/errors; kosong = about:blank
+
+server:
+  http_port: 8080 # REST, hanya untuk Kong
+  grpc_enabled: false # aktifkan setelah RPC corporate tersedia
+  grpc_port: 9090 # RPC internal antar service
+  ops_port: 9100 # /healthz dan /readyz
+  shutdown_timeout: 15s
+
+log:
+  level: info # debug | info | warn | error
+  format: text # json | text
+
+telemetry:
+  endpoint: "" # OTLP gRPC, mis. localhost:4317; kosong = tidak dikirim
+  sample_ratio: 1.0
+
+postgres:
+  host: localhost # di Docker: koer-postgres
+  port: 5432
+  user: koer
+  password: secret
+  database: corsola
+
+redis:
+  addr: localhost:6379 # di Docker: koer-redis:6379
+  password: ""
+  db: 0
+
+kafka:
+  enabled: false # false = event tetap ditulis ke outbox, tetapi belum dikirim
+  brokers: [localhost:9092] # di Docker: [koer-kafka:9092]

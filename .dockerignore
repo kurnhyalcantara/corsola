@@ -1,0 +1,9 @@
+# Hanya kode sumber yang masuk ke build; config berisi secret tidak ikut.
+*
+!go.mod
+!go.sum
+!cmd
+!config/*.go
+!container
+!internal
+**/*_test.go

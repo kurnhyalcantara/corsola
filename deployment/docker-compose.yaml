@@ -1,0 +1,42 @@
+# Runs corsola service as an upstream behind the infernape Kong platform.
+# Jalankan infernape lebih dulu; port tidak dibuka ke host, akses lewat Kong.
+# Host di config/config.yaml harus memakai nama container, lihat komentar di contohnya.
+name: corsola
+
+services:
+  corsola:
+    image: corsola:local
+    container_name: corsola
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+      args:
+        BUILD_VERSION: ${BUILD_VERSION:-dev}
+        BUILD_COMMIT: ${BUILD_COMMIT:-none}
+        BUILD_DATE: ${BUILD_DATE:-unknown}
+    expose:
+      - "8080"
+      - "9090"
+      - "9100"
+    volumes:
+      - type: bind
+        source: ../config/config.yaml
+        target: /etc/corsola/config.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9100/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    # Lebih lama dari server.shutdown_timeout, supaya service sempat berhenti sendiri.
+    stop_grace_period: 35s
+    restart: unless-stopped
+    networks:
+      - koer-network
+
+networks:
+  koer-network:
+    external: true

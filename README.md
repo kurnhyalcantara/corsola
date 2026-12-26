@@ -1,0 +1,83 @@
+# corsola
+
+Service Corporate Management untuk platform cash management: registrasi dan siklus hidup
+korporasi, maker-signer, onboarding admin awal, limit, dan kebijakan korporasi.
+Kebutuhannya ada di PRD Modul Corporate
+(`../docs/cash-management-project/corporate-module-prd_id.md`), aturan umumnya di
+Konvensi Platform.
+
+Saat ini baru kerangka dari template temtem. Endpoint, RPC, dan event Corporate
+belum ada.
+
+## Prasyarat
+
+- Go 1.26 dan golangci-lint v2.
+- PostgreSQL dan Redis, misalnya dari repo infernape. Kafka hanya perlu bila
+  `kafka.enabled: true`.
+
+## Menjalankan
+
+Buat database `corsola`, jalankan berkas di `migrations/` sesuai urutan nomornya
+dengan client PostgreSQL apa pun, lalu:
+
+```sh
+cp config/config.example.yaml config/config.yaml   # sesuaikan user dan password
+make run
+curl -i localhost:9100/readyz
+```
+
+## Struktur
+
+```
+cmd/server/            # perintah serve dan version
+config/                # pembacaan config YAML
+container/             # perangkaian dependensi
+internal/
+├── domain/            # Corporate, CorporateOnboarding, CorporateChangeRequest
+├── usecase/           # pengajuan, onboarding, limit, kebijakan
+├── repository/        # port outbound dan adapternya
+│   ├── postgres/      #   data utama
+│   ├── outbox/        #   event
+│   ├── vault/         #   enkripsi data pribadi
+│   └── grpcclient/    #   Identity, Authority
+└── delivery/          # adapter inbound: http, grpc, event, dto, mapper
+    └── scheduler/     #   onboarding worker, kedaluwarsa pengajuan
+migrations/            # SQL, dijalankan manual
+deployment/            # Dockerfile dan Compose
+```
+
+Folder yang masih kosong berisi `.gitkeep`; hapus saat kode pertamanya masuk.
+`domain` dan `usecase` tidak mengimpor adapter. Adapter dirangkai hanya di
+`container/container.go`.
+
+## Penamaan
+
+`corsola` dipakai untuk module Go, binary, database, dan topik `corsola.events`.
+Kontrak ke luar memakai nama modulnya: `/api/v1/corporate`, `probopass.corporate.v1`,
+`event_type` berprefiks `corporate.`, dan `source_service` `corporate-module`.
+
+## Port
+
+| Port | Isi | Terbuka ke luar network Docker |
+|---|---|---|
+| 8080 | REST | Lewat Kong |
+| 9090 | gRPC antar service, mati selama `grpc_enabled: false` | Tidak |
+| 9100 | `/healthz` dan `/readyz` | Tidak |
+
+## Config
+
+Config hanya dibaca dari file YAML, tanpa environment variable. Pilih file lain
+dengan `--config`. Field dijelaskan di `config/config.example.yaml`; field yang
+tidak dikenal atau nilai yang salah membuat service gagal start. `config.yaml`
+memuat secret dan tidak di-commit.
+
+## Perintah
+
+| Perintah | Kegunaan |
+|---|---|
+| `make build` | Build ke `bin/corsola` beserta versi, commit, dan tanggal |
+| `make run` | Jalankan di host |
+| `make test`, `make lint`, `make tidy` | Test, lint, dan rapikan `go.mod` |
+| `make proto-update PROBOPASS_VERSION=...` | Ganti versi kontrak gRPC (probopass) |
+| `make docker-build` | Build image `corsola:local` |
+| `make compose-up`, `make compose-down` | Jalankan atau hentikan container; host di `config.yaml` harus memakai nama container |

@@ -1,0 +1,33 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - exhaustruct
+    - gosec
+    - misspell
+    - noctx
+    - revive
+    - unconvert
+  settings:
+    exhaustruct:
+      include:
+        - '.+/internal/usecase\..+Deps$'
+  exclusions:
+    rules:
+      - linters: [revive]
+        text: "^exported: .* should have comment"
+      - linters: [gosec]
+        path: _test\.go$
+        text: G101
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/kurnhyalcantara/corsola
