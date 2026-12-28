@@ -6,8 +6,9 @@ Kebutuhannya ada di PRD Modul Corporate
 (`../docs/cash-management-project/corporate-module-prd_id.md`), aturan umumnya di
 Konvensi Platform.
 
-Saat ini baru kerangka dari template temtem. Endpoint, RPC, dan event Corporate
-belum ada.
+Saat ini baru tersedia endpoint draf (API-CORP-13 sampai 17). Endpoint lain, RPC, dan
+event Corporate belum ada. Draf butuh `CheckPermission` dari Authority; selama RPC itu
+belum terjangkau, semua permintaan ditolak dengan `ERR-CCR-008`.
 
 ## Prasyarat
 

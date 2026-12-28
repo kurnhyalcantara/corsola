@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	goredis "github.com/redis/go-redis/v9"
@@ -26,6 +27,7 @@ import (
 	"github.com/kurnhyalcantara/kingler/pkg/platform/telemetry"
 
 	"github.com/kurnhyalcantara/corsola/config"
+	resthandler "github.com/kurnhyalcantara/corsola/internal/delivery/http"
 	"github.com/kurnhyalcantara/corsola/internal/repository/crypto"
 	authorityclient "github.com/kurnhyalcantara/corsola/internal/repository/grpcclient"
 	draftstore "github.com/kurnhyalcantara/corsola/internal/repository/postgres"
@@ -39,7 +41,6 @@ type (
 		GRPC    *grpc.Server // nil bila server.grpc_enabled false
 		Ready   func(ctx context.Context) error
 		Workers []func(ctx context.Context) error // Workers berjalan sampai ctx dibatalkan.
-		drafts  *usecase.DraftUsecase             // untuk handler REST draf
 		closers []func(ctx context.Context) error
 	}
 
@@ -69,12 +70,13 @@ func Build(ctx context.Context, cfg *config.Config, version string) (c *Containe
 		renderer = httpapi.NewRenderer(catalog, cfg.App.ErrorTypeURL, c.Log)
 	)
 
-	c.HTTP = httpapi.NewRouter(renderer, c.Log)
+	router := httpapi.NewRouter(renderer, c.Log)
+	c.HTTP = router
 	c.Ready = in.pool.Ping
 
 	c.onClose(func(context.Context) error { return db.Close() })
 
-	err = c.buildUsecases(in.pool, cfg)
+	err = c.registerDrafts(router, renderer, in.pool, cfg)
 	if err != nil {
 		return
 	}
@@ -95,7 +97,7 @@ func Build(ctx context.Context, cfg *config.Config, version string) (c *Containe
 	return
 }
 
-func (c *Container) buildUsecases(pool *pgxpool.Pool, cfg *config.Config) error {
+func (c *Container) registerDrafts(router chi.Router, rd *httpapi.Renderer, pool *pgxpool.Pool, cfg *config.Config) error {
 	cipher, err := crypto.NewAESGCM(cfg.Encryption.ActiveKey, cfg.Encryption.KeyBytes)
 	if err != nil {
 		return err
@@ -107,11 +109,12 @@ func (c *Container) buildUsecases(pool *pgxpool.Pool, cfg *config.Config) error 
 	}
 	c.onClose(func(context.Context) error { return conn.Close() })
 
-	c.drafts = usecase.NewDraftUsecase(usecase.DraftDeps{
+	drafts := usecase.NewDraftUsecase(usecase.DraftDeps{
 		Drafts:    draftstore.NewDraftRepository(pool, cipher),
 		Authority: authorityclient.NewAuthority(conn, cfg.Authority.Timeout),
 		Log:       c.Log,
 	})
+	resthandler.NewDraftHandler(drafts).Register(router, rd)
 	return nil
 }
 

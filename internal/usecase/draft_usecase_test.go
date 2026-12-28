@@ -58,8 +58,11 @@ func (f *fakeDrafts) Update(_ context.Context, d domain.Draft) error {
 
 func (f *fakeDrafts) Delete(ctx context.Context, id, makerID string) error {
 	_, err := f.Get(ctx, id, makerID)
+	if err != nil {
+		return err
+	}
 	delete(f.rows, id)
-	return err
+	return nil
 }
 
 func (f *fakeAuthority) CheckPermission(_ context.Context, check repository.PermissionCheck) (repository.PermissionDecision, error) {
