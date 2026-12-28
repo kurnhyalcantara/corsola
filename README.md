@@ -88,6 +88,29 @@ menunjuk ke database khusus test yang sudah dimigrasi:
 CORSOLA_TEST_DATABASE_URL=postgres://corsola_app@localhost:55432/corsola go test ./internal/repository/postgres
 ```
 
+## Test E2E
+
+`test/postman` berisi collection untuk endpoint draf, kasus positif dan negatif. Selama
+Authority belum menyediakan `CheckPermission`, jalankan penggantinya di alamat
+`authority.addr`:
+
+```sh
+go run ./test/authoritystub -addr 127.0.0.1:9091
+make run
+```
+
+Di Postman, impor kedua file, pilih environment `corsola lokal`, lalu jalankan seluruh
+collection berurutan. Dari terminal:
+
+```sh
+postman collection run test/postman/corsola-drafts.postman_collection.json \
+  -e test/postman/corsola-local.postman_environment.json --no-report-events
+```
+
+Setiap run memakai maker acak dan membuang draf yang dibuatnya. Dengan Authority asli, isi
+`maker_id` dan `other_maker_id` dengan identity yang berizin, `denied_identity` dengan yang
+tidak berizin, dan `authority_stub` dengan `false`.
+
 ## Perintah
 
 | Perintah | Kegunaan |
