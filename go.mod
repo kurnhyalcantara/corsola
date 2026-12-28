@@ -11,6 +11,7 @@ require (
 	github.com/knadh/koanf/providers/file v1.2.1
 	github.com/knadh/koanf/v2 v2.4.1
 	github.com/kurnhyalcantara/kingler v0.2.0
+	github.com/kurnhyalcantara/probopass v0.1.0-alpha2
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/sync v0.25.0

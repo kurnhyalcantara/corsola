@@ -32,6 +32,7 @@ type (
 		Redis      Redis      `koanf:"redis"`
 		Kafka      Kafka      `koanf:"kafka"`
 		Encryption Encryption `koanf:"encryption"`
+		Authority  Authority  `koanf:"authority"`
 	}
 
 	App struct {
@@ -84,6 +85,13 @@ type (
 	Encryption struct {
 		ActiveKey string            `koanf:"active_key"`
 		Keys      map[string]string `koanf:"keys"`
+		// KeyBytes adalah Keys yang sudah di-decode, diisi oleh validate.
+		KeyBytes map[string][]byte `koanf:"-"`
+	}
+
+	Authority struct {
+		Addr    string        `koanf:"addr"`
+		Timeout time.Duration `koanf:"timeout"`
 	}
 )
 
@@ -96,6 +104,7 @@ func defaults() map[string]any {
 		"server.ops_port":         9100,
 		"server.shutdown_timeout": "15s",
 		"telemetry.sample_ratio":  1.0,
+		"authority.timeout":       "2s",
 	}
 }
 
@@ -171,6 +180,7 @@ func (c *Config) validate() error {
 		{"postgres.user", c.Postgres.User},
 		{"postgres.database", c.Postgres.Database},
 		{"redis.addr", c.Redis.Addr},
+		{"authority.addr", c.Authority.Addr},
 	} {
 		if required.value == "" {
 			errs = append(errs, fmt.Errorf("%s is required", required.key))
@@ -191,13 +201,17 @@ func (c *Config) validate() error {
 	if c.Server.ShutdownTimeout <= 0 {
 		errs = append(errs, errors.New("server.shutdown_timeout must be greater than 0"))
 	}
+	if c.Authority.Timeout <= 0 {
+		errs = append(errs, errors.New("authority.timeout must be greater than 0"))
+	}
 	if c.Telemetry.SampleRatio < 0 || c.Telemetry.SampleRatio > 1 {
 		errs = append(errs, fmt.Errorf("telemetry.sample_ratio must be between 0 and 1, got %v", c.Telemetry.SampleRatio))
 	}
 	if _, ok := c.Encryption.Keys[c.Encryption.ActiveKey]; !ok {
 		errs = append(errs, errors.New("encryption.active_key must name one of encryption.keys"))
 	}
-	_, err := c.Encryption.decodedKeys()
+	var err error
+	c.Encryption.KeyBytes, err = c.Encryption.decodedKeys()
 	if err != nil {
 		errs = append(errs, err)
 	}

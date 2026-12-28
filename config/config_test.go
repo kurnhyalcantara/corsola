@@ -20,7 +20,8 @@ func write(t *testing.T, content string) string {
 }
 
 const required = "postgres: {host: db, user: u, database: d}\nredis: {addr: \"r:6379\"}\n" +
-	"encryption: {active_key: k1, keys: {k1: " + testKey + "}}\n"
+	"encryption: {active_key: k1, keys: {k1: " + testKey + "}}\n" +
+	"authority: {addr: \"a:9090\"}\n"
 
 const testKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 
@@ -47,6 +48,9 @@ func TestLoadYAMLOverridesDefaults(t *testing.T) {
 	}
 	if cfg.Server.ShutdownTimeout != 3*time.Second {
 		t.Errorf("shutdown_timeout = %s, want 3s", cfg.Server.ShutdownTimeout)
+	}
+	if len(cfg.Encryption.KeyBytes["k1"]) != aes256KeySize {
+		t.Error("the encryption key was not decoded")
 	}
 	if cfg.Server.OpsPort != 9100 {
 		t.Errorf("ops_port = %d, want default 9100", cfg.Server.OpsPort)
@@ -75,7 +79,7 @@ func TestLoadErrors(t *testing.T) {
 		"short key":          {strings.Replace(required, testKey, "c2hvcnQ=", 1), []string{"encryption.keys.k1"}},
 		"all problems reported": {
 			"app:\n  env: production\nserver:\n  ops_port: 0\n",
-			[]string{"app.env", "server.ops_port", "postgres.host", "redis.addr", "encryption.active_key"},
+			[]string{"app.env", "server.ops_port", "postgres.host", "redis.addr", "encryption.active_key", "authority.addr"},
 		},
 	}
 	for name, tt := range tests {

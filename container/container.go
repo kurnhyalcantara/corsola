@@ -16,6 +16,7 @@ import (
 
 	"github.com/kurnhyalcantara/kingler/pkg/errcatalog"
 	"github.com/kurnhyalcantara/kingler/pkg/httpapi"
+	"github.com/kurnhyalcantara/kingler/pkg/platform/grpcclient"
 	"github.com/kurnhyalcantara/kingler/pkg/platform/grpcserver"
 	"github.com/kurnhyalcantara/kingler/pkg/platform/kafka"
 	"github.com/kurnhyalcantara/kingler/pkg/platform/logger"
@@ -25,6 +26,10 @@ import (
 	"github.com/kurnhyalcantara/kingler/pkg/platform/telemetry"
 
 	"github.com/kurnhyalcantara/corsola/config"
+	"github.com/kurnhyalcantara/corsola/internal/repository/crypto"
+	authorityclient "github.com/kurnhyalcantara/corsola/internal/repository/grpcclient"
+	draftstore "github.com/kurnhyalcantara/corsola/internal/repository/postgres"
+	"github.com/kurnhyalcantara/corsola/internal/usecase"
 )
 
 type (
@@ -34,6 +39,7 @@ type (
 		GRPC    *grpc.Server // nil bila server.grpc_enabled false
 		Ready   func(ctx context.Context) error
 		Workers []func(ctx context.Context) error // Workers berjalan sampai ctx dibatalkan.
+		drafts  *usecase.DraftUsecase             // untuk handler REST draf
 		closers []func(ctx context.Context) error
 	}
 
@@ -68,6 +74,11 @@ func Build(ctx context.Context, cfg *config.Config, version string) (c *Containe
 
 	c.onClose(func(context.Context) error { return db.Close() })
 
+	err = c.buildUsecases(in.pool, cfg)
+	if err != nil {
+		return
+	}
+
 	if cfg.Server.GRPCEnabled {
 		c.GRPC, err = grpcserver.New(grpcserver.Config{}, c.Log)
 		if err != nil {
@@ -82,6 +93,26 @@ func Build(ctx context.Context, cfg *config.Config, version string) (c *Containe
 
 	err = c.openRelay(in.pool, kafka.Config{Brokers: cfg.Kafka.Brokers, ClientID: cfg.App.Name})
 	return
+}
+
+func (c *Container) buildUsecases(pool *pgxpool.Pool, cfg *config.Config) error {
+	cipher, err := crypto.NewAESGCM(cfg.Encryption.ActiveKey, cfg.Encryption.KeyBytes)
+	if err != nil {
+		return err
+	}
+	// Koneksi baru dibuka saat RPC pertama, jadi service tetap start tanpa Authority.
+	conn, err := grpcclient.New(cfg.Authority.Addr)
+	if err != nil {
+		return err
+	}
+	c.onClose(func(context.Context) error { return conn.Close() })
+
+	c.drafts = usecase.NewDraftUsecase(usecase.DraftDeps{
+		Drafts:    draftstore.NewDraftRepository(pool, cipher),
+		Authority: authorityclient.NewAuthority(conn, cfg.Authority.Timeout),
+		Log:       c.Log,
+	})
+	return nil
 }
 
 // openRelay hanya mengirim isi outbox; consumer dirangkai bersama handler event pertamanya.
