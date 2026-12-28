@@ -28,6 +28,8 @@ var (
 	ErrIdentityUnavailable   = apperror.New(apperror.KindInvalid, "ERR-CCR-011", "02")
 	ErrDraftNotFound         = apperror.New(apperror.KindNotFound, "ERR-CCR-012", "02")
 	ErrDraftOutdated         = apperror.New(apperror.KindInvalid, "ERR-CCR-013", "02")
+
+	ErrDraftCorporateUnknown = invalidField("corporate_id", "exists")
 )
 
 type (
@@ -54,7 +56,7 @@ func (e *AdminViolationError) Error() string { return e.cause.Error() }
 
 func (e *AdminViolationError) Unwrap() error { return e.cause }
 
-func invalidField(field, rule string) error {
+func invalidField(field, rule string) *apperror.Error {
 	return apperror.New(apperror.KindInvalid, apperror.CodeRequestField, apperror.ClientCodeRequest).
 		WithData(map[string]string{field: rule})
 }

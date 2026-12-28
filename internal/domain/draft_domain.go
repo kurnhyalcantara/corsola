@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"slices"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 const (
@@ -28,7 +30,7 @@ type Draft struct {
 }
 
 func NewDraft(makerID string, kind RequestType, corporateID string, content json.RawMessage, now time.Time) (draft Draft, err error) {
-	err = validateDraft(kind, content)
+	err = validateDraft(kind, corporateID, content)
 	if err != nil {
 		return
 	}
@@ -49,7 +51,7 @@ func (d *Draft) Update(makerID string, revision int, kind RequestType, corporate
 	if err != nil {
 		return err
 	}
-	err = validateDraft(kind, content)
+	err = validateDraft(kind, corporateID, content)
 	if err != nil {
 		return err
 	}
@@ -79,9 +81,13 @@ func (d *Draft) EnsureCurrent(makerID string, revision int) error {
 	return nil
 }
 
-func validateDraft(kind RequestType, content json.RawMessage) error {
+func validateDraft(kind RequestType, corporateID string, content json.RawMessage) error {
 	if !kind.valid() {
 		return invalidField("request_type", "oneof")
+	}
+	// uuid.Validate juga menerima bentuk lain, misalnya urn:uuid:.
+	if corporateID != "" && (len(corporateID) != 36 || uuid.Validate(corporateID) != nil) {
+		return invalidField("corporate_id", "uuid")
 	}
 	if len(content) > maxDraftBytes {
 		return invalidField("payload", "max")

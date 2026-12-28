@@ -2,6 +2,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,17 +15,23 @@ import (
 	"github.com/knadh/koanf/v2"
 )
 
-const DefaultPath = "config/config.yaml"
+const (
+	DefaultPath = "config/config.yaml"
+
+	aes256KeySize  = 32
+	maxKeyIDLength = 32
+)
 
 type (
 	Config struct {
-		App       App       `koanf:"app"`
-		Server    Server    `koanf:"server"`
-		Log       Log       `koanf:"log"`
-		Telemetry Telemetry `koanf:"telemetry"`
-		Postgres  Postgres  `koanf:"postgres"`
-		Redis     Redis     `koanf:"redis"`
-		Kafka     Kafka     `koanf:"kafka"`
+		App        App        `koanf:"app"`
+		Server     Server     `koanf:"server"`
+		Log        Log        `koanf:"log"`
+		Telemetry  Telemetry  `koanf:"telemetry"`
+		Postgres   Postgres   `koanf:"postgres"`
+		Redis      Redis      `koanf:"redis"`
+		Kafka      Kafka      `koanf:"kafka"`
+		Encryption Encryption `koanf:"encryption"`
 	}
 
 	App struct {
@@ -72,6 +79,11 @@ type (
 	Kafka struct {
 		Enabled bool     `koanf:"enabled"`
 		Brokers []string `koanf:"brokers"`
+	}
+
+	Encryption struct {
+		ActiveKey string            `koanf:"active_key"`
+		Keys      map[string]string `koanf:"keys"`
 	}
 )
 
@@ -127,6 +139,25 @@ func Load(path string) (cfg *Config, err error) {
 	return
 }
 
+// decodedKeys tidak menyertakan isi kunci di pesan error.
+func (e Encryption) decodedKeys() (keys map[string][]byte, err error) {
+	var errs []error
+	keys = make(map[string][]byte, len(e.Keys))
+	for id, encoded := range e.Keys {
+		key, decodeErr := base64.StdEncoding.DecodeString(encoded)
+		if decodeErr != nil || len(key) != aes256KeySize || id == "" || len(id) > maxKeyIDLength {
+			errs = append(errs, fmt.Errorf("encryption.keys.%s must be a base64 encoded %d-byte key with an id of at most %d characters", id, aes256KeySize, maxKeyIDLength))
+			continue
+		}
+		keys[id] = key
+	}
+	err = errors.Join(errs...)
+	if err != nil {
+		keys = nil
+	}
+	return
+}
+
 func (c *Config) validate() error {
 	var errs []error
 	switch c.App.Env {
@@ -162,6 +193,13 @@ func (c *Config) validate() error {
 	}
 	if c.Telemetry.SampleRatio < 0 || c.Telemetry.SampleRatio > 1 {
 		errs = append(errs, fmt.Errorf("telemetry.sample_ratio must be between 0 and 1, got %v", c.Telemetry.SampleRatio))
+	}
+	if _, ok := c.Encryption.Keys[c.Encryption.ActiveKey]; !ok {
+		errs = append(errs, errors.New("encryption.active_key must name one of encryption.keys"))
+	}
+	_, err := c.Encryption.decodedKeys()
+	if err != nil {
+		errs = append(errs, err)
 	}
 	if c.Kafka.Enabled && len(c.Kafka.Brokers) == 0 {
 		errs = append(errs, errors.New("kafka.brokers is required when kafka.enabled is true"))

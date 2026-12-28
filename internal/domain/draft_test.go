@@ -28,4 +28,6 @@ func TestDraft(t *testing.T) {
 	}
 	_, err = NewDraft("maker", "OTHER", "", next, t0)
 	wantErr(t, err, errField)
+	_, err = NewDraft("maker", RequestUpdateProfile, "acme", next, t0)
+	wantErr(t, err, errField)
 }
