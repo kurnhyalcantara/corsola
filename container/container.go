@@ -27,10 +27,10 @@ import (
 	"github.com/kurnhyalcantara/kingler/pkg/platform/telemetry"
 
 	"github.com/kurnhyalcantara/corsola/config"
-	resthandler "github.com/kurnhyalcantara/corsola/internal/delivery/http"
-	"github.com/kurnhyalcantara/corsola/internal/repository/crypto"
-	authorityclient "github.com/kurnhyalcantara/corsola/internal/repository/grpcclient"
-	draftstore "github.com/kurnhyalcantara/corsola/internal/repository/postgres"
+	_httphandler "github.com/kurnhyalcantara/corsola/internal/delivery/http"
+	_repocrypto "github.com/kurnhyalcantara/corsola/internal/repository/crypto"
+	_grpcclient "github.com/kurnhyalcantara/corsola/internal/repository/grpcclient"
+	_repostore "github.com/kurnhyalcantara/corsola/internal/repository/postgres"
 	"github.com/kurnhyalcantara/corsola/internal/usecase"
 )
 
@@ -76,6 +76,7 @@ func Build(ctx context.Context, cfg *config.Config, version string) (c *Containe
 
 	c.onClose(func(context.Context) error { return db.Close() })
 
+	// Feature drafts
 	err = c.registerDrafts(router, renderer, in.pool, cfg)
 	if err != nil {
 		return
@@ -98,7 +99,7 @@ func Build(ctx context.Context, cfg *config.Config, version string) (c *Containe
 }
 
 func (c *Container) registerDrafts(router chi.Router, rd *httpapi.Renderer, pool *pgxpool.Pool, cfg *config.Config) error {
-	cipher, err := crypto.NewAESGCM(cfg.Encryption.ActiveKey, cfg.Encryption.KeyBytes)
+	cipher, err := _repocrypto.NewAESGCM(cfg.Encryption.ActiveKey, cfg.Encryption.KeyBytes)
 	if err != nil {
 		return err
 	}
@@ -110,11 +111,11 @@ func (c *Container) registerDrafts(router chi.Router, rd *httpapi.Renderer, pool
 	c.onClose(func(context.Context) error { return conn.Close() })
 
 	drafts := usecase.NewDraftUsecase(usecase.DraftDeps{
-		Drafts:    draftstore.NewDraftRepository(pool, cipher),
-		Authority: authorityclient.NewAuthority(conn, cfg.Authority.Timeout),
+		Drafts:    _repostore.NewDraftRepository(pool, cipher),
+		Authority: _grpcclient.NewAuthority(conn, cfg.Authority.Timeout),
 		Log:       c.Log,
 	})
-	resthandler.NewDraftHandler(drafts).Register(router, rd)
+	_httphandler.NewDraftHandler(drafts).Register(router, rd)
 	return nil
 }
 

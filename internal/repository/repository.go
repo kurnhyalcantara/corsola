@@ -21,8 +21,6 @@ type (
 		Decrypt(ctx context.Context, ciphertext, associatedData []byte) (plaintext []byte, err error)
 	}
 
-	// AuthorityPort tidak boleh memakai cache (BR-CORP-015). Error-nya selalu
-	// domain.ErrPermissionUnavailable, dan pemanggil harus menolak aksinya.
 	AuthorityPort interface {
 		CheckPermission(ctx context.Context, check PermissionCheck) (decision PermissionDecision, err error)
 	}

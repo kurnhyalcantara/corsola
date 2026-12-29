@@ -23,8 +23,6 @@ type (
 		Log       *slog.Logger
 	}
 
-	// DraftUsecase menyimpan isian yang belum diajukan. Semua operasi butuh izin
-	// corporate.change.submit dan hanya menjangkau draf milik MakerID.
 	DraftUsecase struct {
 		deps DraftDeps
 	}

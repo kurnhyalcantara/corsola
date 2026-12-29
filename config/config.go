@@ -148,8 +148,8 @@ func Load(path string) (cfg *Config, err error) {
 	return
 }
 
-// decodedKeys tidak menyertakan isi kunci di pesan error.
-func (e Encryption) decodedKeys() (keys map[string][]byte, err error) {
+// DecodedKeys tidak menyertakan isi kunci di pesan error.
+func (e Encryption) DecodedKeys() (keys map[string][]byte, err error) {
 	var errs []error
 	keys = make(map[string][]byte, len(e.Keys))
 	for id, encoded := range e.Keys {
@@ -210,8 +210,8 @@ func (c *Config) validate() error {
 	if _, ok := c.Encryption.Keys[c.Encryption.ActiveKey]; !ok {
 		errs = append(errs, errors.New("encryption.active_key must name one of encryption.keys"))
 	}
-	var err error
-	c.Encryption.KeyBytes, err = c.Encryption.decodedKeys()
+	keyBytes, err := c.Encryption.DecodedKeys()
+	c.Encryption.KeyBytes = keyBytes
 	if err != nil {
 		errs = append(errs, err)
 	}

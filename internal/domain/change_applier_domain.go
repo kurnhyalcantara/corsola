@@ -23,14 +23,12 @@ func (s ChangeSubject) applyCurrent(r *ChangeRequest, now time.Time) (applied Ch
 			err = fmt.Errorf("change request %s: subject does not match", r.ID)
 			return
 		}
-		var version int64
-		version, err = s.versionFor(r.Type)
+		version, err := s.versionFor(r.Type)
 		if err != nil {
-			return
+			return applied, err
 		}
 		if version != r.BaseVersion {
-			err = ErrRequestStale
-			return
+			return applied, ErrRequestStale
 		}
 	}
 	applied, err = s.apply(r, now)
