@@ -223,7 +223,11 @@ func TestDeleteExpired(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var logs strings.Builder
 			drafts, authority := &fakeDrafts{batches: tt.batches, deleteErr: tt.err}, &fakeAuthority{}
-			uc := NewDraftUsecase(DraftDeps{Drafts: drafts, Authority: authority, Log: slog.New(slog.NewTextHandler(&logs, nil))})
+			uc := NewDraftUsecase(DraftDeps{
+				Drafts:    drafts,
+				Authority: authority,
+				Log:       slog.New(slog.NewTextHandler(&logs, nil)),
+			})
 			wantErr(t, uc.DeleteExpired(t.Context()), tt.err)
 			if drafts.calls != tt.calls || len(authority.checks) != 0 {
 				t.Errorf("calls = %d, want %d; permission checks = %d, want 0", drafts.calls, tt.calls, len(authority.checks))

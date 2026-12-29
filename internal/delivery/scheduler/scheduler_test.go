@@ -16,7 +16,12 @@ func start(t *testing.T, log *slog.Logger, run func(ctx context.Context) error) 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		done <- Worker(Job{Name: "test", Interval: time.Hour, Timeout: 30 * time.Second, Run: run}, log)(ctx)
+		done <- Worker(Job{
+			Name:     "test",
+			Interval: time.Hour,
+			Timeout:  30 * time.Second,
+			Run:      run,
+		}, log)(ctx)
 	}()
 	return func() {
 		cancel()
