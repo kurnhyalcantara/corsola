@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	goredis "github.com/redis/go-redis/v9"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/kurnhyalcantara/kingler/pkg/errcatalog"
 	"github.com/kurnhyalcantara/kingler/pkg/httpapi"
+	"github.com/kurnhyalcantara/kingler/pkg/platform/grpcclient"
 	"github.com/kurnhyalcantara/kingler/pkg/platform/grpcserver"
 	"github.com/kurnhyalcantara/kingler/pkg/platform/kafka"
 	"github.com/kurnhyalcantara/kingler/pkg/platform/logger"
@@ -25,6 +27,11 @@ import (
 	"github.com/kurnhyalcantara/kingler/pkg/platform/telemetry"
 
 	"github.com/kurnhyalcantara/corsola/config"
+	_httphandler "github.com/kurnhyalcantara/corsola/internal/delivery/http"
+	_repocrypto "github.com/kurnhyalcantara/corsola/internal/repository/crypto"
+	_grpcclient "github.com/kurnhyalcantara/corsola/internal/repository/grpcclient"
+	_repostore "github.com/kurnhyalcantara/corsola/internal/repository/postgres"
+	"github.com/kurnhyalcantara/corsola/internal/usecase"
 )
 
 type (
@@ -63,10 +70,17 @@ func Build(ctx context.Context, cfg *config.Config, version string) (c *Containe
 		renderer = httpapi.NewRenderer(catalog, cfg.App.ErrorTypeURL, c.Log)
 	)
 
-	c.HTTP = httpapi.NewRouter(renderer, c.Log)
+	router := httpapi.NewRouter(renderer, c.Log)
+	c.HTTP = router
 	c.Ready = in.pool.Ping
 
 	c.onClose(func(context.Context) error { return db.Close() })
+
+	// Feature drafts
+	err = c.registerDrafts(router, renderer, in.pool, cfg)
+	if err != nil {
+		return
+	}
 
 	if cfg.Server.GRPCEnabled {
 		c.GRPC, err = grpcserver.New(grpcserver.Config{}, c.Log)
@@ -82,6 +96,27 @@ func Build(ctx context.Context, cfg *config.Config, version string) (c *Containe
 
 	err = c.openRelay(in.pool, kafka.Config{Brokers: cfg.Kafka.Brokers, ClientID: cfg.App.Name})
 	return
+}
+
+func (c *Container) registerDrafts(router chi.Router, rd *httpapi.Renderer, pool *pgxpool.Pool, cfg *config.Config) error {
+	cipher, err := _repocrypto.NewAESGCM(cfg.Encryption.ActiveKey, cfg.Encryption.KeyBytes)
+	if err != nil {
+		return err
+	}
+	// Koneksi baru dibuka saat RPC pertama, jadi service tetap start tanpa Authority.
+	conn, err := grpcclient.New(cfg.Authority.Addr)
+	if err != nil {
+		return err
+	}
+	c.onClose(func(context.Context) error { return conn.Close() })
+
+	drafts := usecase.NewDraftUsecase(usecase.DraftDeps{
+		Drafts:    _repostore.NewDraftRepository(pool, cipher),
+		Authority: _grpcclient.NewAuthority(conn, cfg.Authority.Timeout),
+		Log:       c.Log,
+	})
+	_httphandler.NewDraftHandler(drafts).Register(router, rd)
+	return nil
 }
 
 // openRelay hanya mengirim isi outbox; consumer dirangkai bersama handler event pertamanya.

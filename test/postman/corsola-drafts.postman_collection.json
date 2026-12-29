@@ -1,0 +1,2515 @@
+{
+  "info": {
+    "_postman_id": "5b0f6f0e-6d0c-4c55-9d0b-2f8d3a1c7e10",
+    "name": "corsola - Draf pengajuan (E2E)",
+    "description": "Uji E2E endpoint draf API-CORP-13 sampai 17. Jalankan seluruh collection berurutan di Collection Runner. Persiapan ada di README corsola, bagian \"Test E2E\".",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Berlaku untuk semua respons.",
+          "const body = pm.response.json();",
+          "const success = body.code === '00';",
+          "pm.test('envelope respons lengkap', () => {",
+          "    ['code', 'code_client', 'title', 'detail'].forEach((key) => pm.expect(body[key], key).to.be.a('string').and.not.empty);",
+          "    pm.expect(pm.response.headers.get('Content-Type')).to.include(success ? 'application/json' : 'application/problem+json');",
+          "    if (success) {",
+          "        pm.expect(body.data).to.be.an('object');",
+          "    } else {",
+          "        pm.expect(body.type).to.be.a('string').and.not.empty;",
+          "        pm.expect(body.instance).to.eql(pm.request.url.getPath());",
+          "    }",
+          "});",
+          "pm.test('semua nilai skalar berupa string', () => {",
+          "    const check = (value, path) => {",
+          "        if (value !== null && typeof value === 'object') {",
+          "            // payload adalah isian maker, dikembalikan apa adanya.",
+          "            Object.entries(value).filter(([key]) => key !== 'payload').forEach(([key, item]) => check(item, path + '.' + key));",
+          "            return;",
+          "        }",
+          "        pm.expect(value, path).to.be.a('string');",
+          "    };",
+          "    check(body, 'body');",
+          "});",
+          "// Dicatat juga bila kasus negatif keliru membuat draf, supaya tetap dibersihkan.",
+          "if (success && pm.request.method === 'POST' && body.data.draft_id) {",
+          "    const drafts = JSON.parse(pm.collectionVariables.get('created_drafts') || '[]');",
+          "    pm.collectionVariables.set('created_drafts', JSON.stringify([...drafts, { id: body.data.draft_id, user: pm.request.headers.get('X-Authenticated-User') }]));",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "drafts_path",
+      "value": "/api/v1/corporate/admin/change-request-drafts",
+      "type": "string"
+    },
+    {
+      "key": "maker",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "other_maker",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "draft_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "draft_id_2",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "draft_id_3",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "created_drafts",
+      "value": "[]",
+      "type": "string"
+    },
+    {
+      "key": "baseline_total",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Positif",
+      "description": "Alur utama draf. Urutannya penting: setiap request memakai draf dari request sebelumnya.",
+      "item": [
+        {
+          "name": "P01 Daftar draf dengan halaman bawaan",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Awal run: maker baru (kecuali diisi di environment) supaya hasil tidak bergantung data lama.",
+                  "const uuid = () => pm.variables.replaceIn('{{$randomUUID}}');",
+                  "pm.collectionVariables.set('maker', pm.environment.get('maker_id') || uuid());",
+                  "pm.collectionVariables.set('other_maker', pm.environment.get('other_maker_id') || uuid());",
+                  "pm.collectionVariables.set('created_drafts', '[]');",
+                  "['draft_id', 'draft_id_2', 'draft_id_3'].forEach((name) => pm.collectionVariables.unset(name));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200, kode 00', () => {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.json().code).to.eql('00');",
+                  "});",
+                  "const data = pm.response.json().data;",
+                  "pm.test('halaman 1, ukuran 20, items berupa array', () => {",
+                  "    pm.expect(data.page).to.eql('1');",
+                  "    pm.expect(data.page_size).to.eql('20');",
+                  "    pm.expect(data.items).to.be.an('array');",
+                  "});",
+                  "pm.collectionVariables.set('baseline_total', data.total);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Authenticated-User",
+                "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}{{drafts_path}}",
+              "host": [
+                "{{base_url}}{{drafts_path}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "P02 Buat draf yang belum lengkap (hanya request_type)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200, kode 00', () => {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.json().code).to.eql('00');",
+                  "});",
+                  "const data = pm.response.json().data;",
+                  "pm.test('draf baru: UUID dan revisi 1', () => {",
+                  "    pm.expect(data.draft_id).to.match(/^[0-9a-f-]{36}$/);",
+                  "    pm.expect(data.revision).to.eql('1');",
+                  "    pm.expect(Date.parse(data.updated_at)).to.be.a('number').and.not.NaN;",
+                  "});",
+                  "pm.collectionVariables.set('draft_id_2', data.draft_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Authenticated-User",
+                "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}{{drafts_path}}",
+              "host": [
+                "{{base_url}}{{drafts_path}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"request_type\": \"REGISTER_CORPORATE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "P03 Draf belum lengkap terbaca dengan isian kosong",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200, kode 00', () => {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.json().code).to.eql('00');",
+                  "});",
+                  "const data = pm.response.json().data;",
+                  "pm.test('field yang belum diisi kosong', () => {",
+                  "    pm.expect([data.corporate_id, data.reason, data.reference_document]).to.eql(['', '', '']);",
+                  "    pm.expect(data.payload).to.eql({});",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Authenticated-User",
+                "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}{{drafts_path}}/{{draft_id_2}}",
+              "host": [
+                "{{base_url}}{{drafts_path}}"
+              ],
+              "path": [
+                "{{draft_id_2}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "P04 Buat draf dengan isian tepat di batas panjang",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('reason_500', 'a'.repeat(500));",
+                  "pm.variables.set('reference_128', 'b'.repeat(128));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200, kode 00', () => {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.json().code).to.eql('00');",
+                  "});",
+                  "const data = pm.response.json().data;",
+                  "pm.test('draf baru: UUID dan revisi 1', () => {",
+                  "    pm.expect(data.draft_id).to.match(/^[0-9a-f-]{36}$/);",
+                  "    pm.expect(data.revision).to.eql('1');",
+                  "    pm.expect(Date.parse(data.updated_at)).to.be.a('number').and.not.NaN;",
+                  "});",
+                  "pm.collectionVariables.set('draft_id_3', data.draft_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Authenticated-User",
+                "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}{{drafts_path}}",
+              "host": [
+                "{{base_url}}{{drafts_path}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"request_type\": \"UPDATE_LIMITS\",\n  \"reason\": \"{{reason_500}}\",\n  \"reference_document\": \"{{reference_128}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "P05 Buat draf lengkap",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200, kode 00', () => {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.json().code).to.eql('00');",
+                  "});",
+                  "const data = pm.response.json().data;",
+                  "pm.test('draf baru: UUID dan revisi 1', () => {",
+                  "    pm.expect(data.draft_id).to.match(/^[0-9a-f-]{36}$/);",
+                  "    pm.expect(data.revision).to.eql('1');",
+                  "    pm.expect(Date.parse(data.updated_at)).to.be.a('number').and.not.NaN;",
+                  "});",
+                  "pm.collectionVariables.set('draft_id', data.draft_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Authenticated-User",
+                "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}{{drafts_path}}",
+              "host": [
+                "{{base_url}}{{drafts_path}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"request_type\": \"REGISTER_CORPORATE\",\n  \"corporate_id\": \"\",\n  \"reason\": \"Nasabah baru – cabang Açaí\",\n  \"reference_document\": \"MEMO/2026/001\",\n  \"payload\": {\n    \"corporate\": {\n      \"company_code\": \"ACME01\",\n      \"legal_name\": \"PT Acme Nusantara\"\n    },\n    \"policy\": {\n      \"approval_levels\": 2,\n      \"tags\": [\n        \"a\",\n        \"b\"\n      ],\n      \"note\": null\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "P06 Buka draf lengkap",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200, kode 00', () => {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.json().code).to.eql('00');",
+                  "});",
+                  "const data = pm.response.json().data;",
+                  "pm.test('isi draf sama dengan yang disimpan', () => {",
+                  "    pm.expect(data.request_type).to.eql('REGISTER_CORPORATE');",
+                  "    pm.expect(data.corporate_id).to.eql('');",
+                  "    pm.expect(data.reason).to.eql(\"Nasabah baru – cabang Açaí\");",
+                  "    pm.expect(data.reference_document).to.eql('MEMO/2026/001');",
+                  "    pm.expect(data.payload).to.eql({\"corporate\":{\"company_code\":\"ACME01\",\"legal_name\":\"PT Acme Nusantara\"},\"policy\":{\"approval_levels\":2,\"tags\":[\"a\",\"b\"],\"note\":null}});",
+                  "});",
+                  "pm.test('identitas dan revisi draf benar', () => {",
+                  "    pm.expect(data.draft_id).to.eql(pm.collectionVariables.get('draft_id'));",
+                  "    pm.expect(data.revision).to.eql('1');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Authenticated-User",
+                "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}{{drafts_path}}/{{draft_id}}",
+              "host": [
+                "{{base_url}}{{drafts_path}}"
+              ],
+              "path": [
+                "{{draft_id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "P07 Daftar draf: halaman pertama, terbaru di atas",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200, kode 00', () => {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.json().code).to.eql('00');",
+                  "});",
+                  "const data = pm.response.json().data;",
+                  "pm.test('total bertambah 3 dan halaman berisi 2 draf', () => {",
+                  "    pm.expect(Number(data.total)).to.eql(Number(pm.collectionVariables.get('baseline_total')) + 3);",
+                  "    pm.expect(data.items).to.have.lengthOf(2);",
+                  "    pm.expect([data.page, data.page_size]).to.eql(['1', '2']);",
+                  "});",
+                  "pm.test('draf terakhir diubah ada di urutan pertama', () => {",
+                  "    pm.expect(data.items.map((item) => item.draft_id)).to.eql(['draft_id', 'draft_id_3'].map((name) => pm.collectionVariables.get(name)));",
+                  "});",
+                  "pm.test('daftar tidak memuat isi draf', () => {",
+                  "    data.items.forEach((item) => pm.expect(item).to.not.have.any.keys('reason', 'reference_document', 'payload'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Authenticated-User",
+                "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}{{drafts_path}}?page=1&page_size=2",
+              "host": [
+                "{{base_url}}{{drafts_path}}"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "2"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "P08 Daftar draf: halaman kedua",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200, kode 00', () => {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.json().code).to.eql('00');",
+                  "});",
+                  "const data = pm.response.json().data;",
+                  "pm.test('draf tertua di antara tiga draf ada di halaman kedua', () => {",
+                  "    pm.expect(data.items[0].draft_id).to.eql(pm.collectionVariables.get('draft_id_2'));",
+                  "    pm.expect(data.page).to.eql('2');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Authenticated-User",
+                "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}{{drafts_path}}?page=2&page_size=2",
+              "host": [
+                "{{base_url}}{{drafts_path}}"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "2"
+                },
+                {
+                  "key": "page_size",
+                  "value": "2"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "P09 Daftar draf: page_size dibatasi 100",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200, kode 00', () => {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.json().code).to.eql('00');",
+                  "});",
+                  "const data = pm.response.json().data;",
+                  "pm.test('page_size menjadi 100', () => pm.expect(data.page_size).to.eql('100'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Authenticated-User",
+                "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}{{drafts_path}}?page_size=500",
+              "host": [
+                "{{base_url}}{{drafts_path}}"
+              ],
+              "query": [
+                {
+                  "key": "page_size",
+                  "value": "500"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "P10 Simpan perubahan draf",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200, kode 00', () => {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.json().code).to.eql('00');",
+                  "});",
+                  "const data = pm.response.json().data;",
+                  "pm.test('revisi naik menjadi 2', () => {",
+                  "    pm.expect(data.draft_id).to.eql(pm.collectionVariables.get('draft_id'));",
+                  "    pm.expect(data.revision).to.eql('2');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Authenticated-User",
+                "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}{{drafts_path}}/{{draft_id}}",
+              "host": [
+                "{{base_url}}{{drafts_path}}"
+              ],
+              "path": [
+                "{{draft_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"revision\": \"1\",\n  \"request_type\": \"REGISTER_CORPORATE\",\n  \"reason\": \"Diubah\",\n  \"payload\": {\n    \"corporate\": {\n      \"company_code\": \"ACME02\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "P11 Perubahan mengganti seluruh isi draf",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200, kode 00', () => {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.json().code).to.eql('00');",
+                  "});",
+                  "const data = pm.response.json().data;",
+                  "pm.test('isi baru tersimpan, field yang tidak dikirim dikosongkan', () => {",
+                  "    pm.expect(data.revision).to.eql('2');",
+                  "    pm.expect(data.reason).to.eql('Diubah');",
+                  "    pm.expect(data.reference_document).to.eql('');",
+                  "    pm.expect(data.payload).to.eql({ corporate: { company_code: 'ACME02' } });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Authenticated-User",
+                "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}{{drafts_path}}/{{draft_id}}",
+              "host": [
+                "{{base_url}}{{drafts_path}}"
+              ],
+              "path": [
+                "{{draft_id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "P12 Buang draf",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200, kode 00', () => {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.json().code).to.eql('00');",
+                  "});",
+                  "const data = pm.response.json().data;",
+                  "pm.test('data kosong', () => pm.expect(data).to.eql({}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Authenticated-User",
+                "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}{{drafts_path}}/{{draft_id_2}}/discard",
+              "host": [
+                "{{base_url}}{{drafts_path}}"
+              ],
+              "path": [
+                "{{draft_id_2}}",
+                "discard"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Negatif",
+      "description": "Setiap request harus ditolak dengan kode yang tepat.",
+      "item": [
+        {
+          "name": "2.1 Akses",
+          "description": "",
+          "item": [
+            {
+              "name": "N02 Tanpa konteks pengguna",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 401', () => pm.expect(pm.response.code).to.eql(401));",
+                      "pm.test('bukan respons sukses', () => pm.expect(pm.response.json().code).to.not.eql('00'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N03 Konteks pengguna bukan JSON",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 401', () => pm.expect(pm.response.code).to.eql(401));",
+                      "pm.test('bukan respons sukses', () => pm.expect(pm.response.json().code).to.not.eql('00'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "bukan-json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N04 Konteks pengguna tanpa identity_id",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 401', () => pm.expect(pm.response.code).to.eql(401));",
+                      "pm.test('bukan respons sukses', () => pm.expect(pm.response.json().code).to.not.eql('00'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"\",\"aud\":[\"{{bank_audience}}\"]}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N05 Token dari portal korporasi",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-CCR-007', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-CCR-007');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"corporate-portal\"]}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N06 Token tanpa aud",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-CCR-007', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-CCR-007');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[]}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N07 Pengguna tanpa izin membuat draf",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-CCR-007', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-CCR-007');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{denied_identity}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"request_type\": \"REGISTER_CORPORATE\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N08 Authority tidak terjangkau: ditolak",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.environment.get('authority_stub') !== 'true') pm.execution.skipRequest();"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-CCR-008', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-CCR-008');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{unavailable_identity}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"request_type\": \"REGISTER_CORPORATE\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "description": "Hanya bisa dipicu lewat test/authoritystub. Dilewati bila authority_stub bukan true."
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "2.2 Buat draf",
+          "description": "",
+          "item": [
+            {
+              "name": "N09 Body kosong",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-REQUEST-001', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-REQUEST-001');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N10 Body bukan JSON yang utuh",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-REQUEST-001', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-REQUEST-001');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"request_type\":",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N11 Body berisi dua objek JSON",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-REQUEST-001', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-REQUEST-001');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"request_type\":\"REGISTER_CORPORATE\"} {}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N12 payload berupa array",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-REQUEST-001', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-REQUEST-001');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"request_type\": \"REGISTER_CORPORATE\",\n  \"payload\": []\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N13 reason berupa angka",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-REQUEST-001', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-REQUEST-001');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"request_type\": \"REGISTER_CORPORATE\",\n  \"reason\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N14 Tanpa request_type",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-REQUEST-003', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-REQUEST-003');",
+                      "});",
+                      "pm.test('data menunjuk field yang salah', () => {",
+                      "    pm.expect(pm.response.json().data).to.eql({\"request_type\":\"required\"});",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N15 request_type tidak dikenal",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-REQUEST-003', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-REQUEST-003');",
+                      "});",
+                      "pm.test('data menunjuk field yang salah', () => {",
+                      "    pm.expect(pm.response.json().data).to.eql({\"request_type\":\"oneof\"});",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"request_type\": \"OTHER\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N16 corporate_id bukan UUID",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-REQUEST-003', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-REQUEST-003');",
+                      "});",
+                      "pm.test('data menunjuk field yang salah', () => {",
+                      "    pm.expect(pm.response.json().data).to.eql({\"corporate_id\":\"uuid\"});",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"request_type\": \"UPDATE_PROFILE\",\n  \"corporate_id\": \"acme\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N17 Korporasi tidak ada",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-REQUEST-003', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-REQUEST-003');",
+                      "});",
+                      "pm.test('data menunjuk field yang salah', () => {",
+                      "    pm.expect(pm.response.json().data).to.eql({\"corporate_id\":\"exists\"});",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"request_type\": \"UPDATE_PROFILE\",\n  \"corporate_id\": \"01890000-0000-7000-8000-000000000000\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N18 reason dan reference_document terlalu panjang",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.variables.set('reason_501', 'a'.repeat(501));",
+                      "pm.variables.set('reference_129', 'b'.repeat(129));"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-REQUEST-003', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-REQUEST-003');",
+                      "});",
+                      "pm.test('data menunjuk field yang salah', () => {",
+                      "    pm.expect(pm.response.json().data).to.eql({\"reason\":\"max\",\"reference_document\":\"max\"});",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"request_type\": \"REGISTER_CORPORATE\",\n  \"reason\": \"{{reason_501}}\",\n  \"reference_document\": \"{{reference_129}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N19 Isi draf lebih dari 64 KiB",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.variables.set('text_64k', 'a'.repeat(64 * 1024));"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-REQUEST-003', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-REQUEST-003');",
+                      "});",
+                      "pm.test('data menunjuk field yang salah', () => {",
+                      "    pm.expect(pm.response.json().data).to.eql({\"payload\":\"max\"});",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"request_type\": \"REGISTER_CORPORATE\",\n  \"payload\": {\n    \"note\": \"{{text_64k}}\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "2.3 Baca draf",
+          "description": "",
+          "item": [
+            {
+              "name": "N20 draft_id bukan UUID",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-REQUEST-003', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-REQUEST-003');",
+                      "});",
+                      "pm.test('data menunjuk field yang salah', () => {",
+                      "    pm.expect(pm.response.json().data).to.eql({\"draft_id\":\"uuid\"});",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}/42",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "path": [
+                    "42"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N21 Draf tidak ada",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-CCR-012', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-CCR-012');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}/01890000-0000-7000-8000-000000000000",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "path": [
+                    "01890000-0000-7000-8000-000000000000"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N22 page bukan angka",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-REQUEST-003', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-REQUEST-003');",
+                      "});",
+                      "pm.test('data menunjuk field yang salah', () => {",
+                      "    pm.expect(pm.response.json().data).to.eql({\"page\":\"number\"});",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}?page=a",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "a"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N23 page_size negatif",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-REQUEST-003', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-REQUEST-003');",
+                      "});",
+                      "pm.test('data menunjuk field yang salah', () => {",
+                      "    pm.expect(pm.response.json().data).to.eql({\"page_size\":\"number\"});",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}?page_size=-1",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "query": [
+                    {
+                      "key": "page_size",
+                      "value": "-1"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "2.4 Simpan perubahan",
+          "description": "",
+          "item": [
+            {
+              "name": "N24 Tanpa revision",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-REQUEST-003', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-REQUEST-003');",
+                      "});",
+                      "pm.test('data menunjuk field yang salah', () => {",
+                      "    pm.expect(pm.response.json().data).to.eql({\"revision\":\"required\"});",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}/{{draft_id}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "path": [
+                    "{{draft_id}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"request_type\": \"REGISTER_CORPORATE\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N25 revision negatif",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-REQUEST-003', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-REQUEST-003');",
+                      "});",
+                      "pm.test('data menunjuk field yang salah', () => {",
+                      "    pm.expect(pm.response.json().data).to.eql({\"revision\":\"number\"});",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}/{{draft_id}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "path": [
+                    "{{draft_id}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"revision\": \"-1\",\n  \"request_type\": \"REGISTER_CORPORATE\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N26 revision usang",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-CCR-013', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-CCR-013');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}/{{draft_id}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "path": [
+                    "{{draft_id}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"revision\": \"1\",\n  \"request_type\": \"REGISTER_CORPORATE\",\n  \"reason\": \"Tidak boleh tersimpan\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N27 Draf tidak ada",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-CCR-012', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-CCR-012');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}/01890000-0000-7000-8000-000000000000",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "path": [
+                    "01890000-0000-7000-8000-000000000000"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"revision\": \"1\",\n  \"request_type\": \"REGISTER_CORPORATE\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N28 Draf tidak berubah setelah penolakan",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode 00', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('00');",
+                      "});",
+                      "const data = pm.response.json().data;",
+                      "pm.test('revisi dan isi tetap', () => {",
+                      "    pm.expect(data.revision).to.eql('2');",
+                      "    pm.expect(data.reason).to.eql('Diubah');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}/{{draft_id}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "path": [
+                    "{{draft_id}}"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N01 Dua tab menyimpan bersamaan: hanya satu berhasil",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode 00', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('00');",
+                      "});",
+                      "const data = pm.response.json().data;",
+                      "const save = (reason) => new Promise((resolve, reject) => {",
+                      "    pm.sendRequest({",
+                      "        url: pm.variables.replaceIn('{{base_url}}{{drafts_path}}/{{draft_id}}'),",
+                      "        method: 'PUT',",
+                      "        header: {",
+                      "            'Content-Type': 'application/json',",
+                      "            'X-Authenticated-User': pm.variables.replaceIn('{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}'),",
+                      "        },",
+                      "        body: { mode: 'raw', raw: JSON.stringify({ revision: data.revision, request_type: 'REGISTER_CORPORATE', reason }) },",
+                      "    }, (err, res) => (err ? reject(err) : resolve(res.json().code)));",
+                      "});",
+                      "pm.test('satu 00 dan satu ERR-CCR-013', async () => {",
+                      "    const codes = await Promise.all([save('Tab A'), save('Tab B')]);",
+                      "    pm.expect(codes.sort()).to.eql(['00', 'ERR-CCR-013']);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}/{{draft_id}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "path": [
+                    "{{draft_id}}"
+                  ]
+                },
+                "description": "Script mengirim dua PUT dengan revisi yang sama secara bersamaan."
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "2.5 Draf milik maker lain",
+          "description": "Draf orang lain disamarkan sebagai tidak ditemukan (BR-CORP-018).",
+          "item": [
+            {
+              "name": "N29 Maker lain membuka draf",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-CCR-012', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-CCR-012');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{other_maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}/{{draft_id}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "path": [
+                    "{{draft_id}}"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N30 Maker lain mengubah draf",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-CCR-012', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-CCR-012');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{other_maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}/{{draft_id}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "path": [
+                    "{{draft_id}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"revision\": \"3\",\n  \"request_type\": \"REGISTER_CORPORATE\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N31 Maker lain membuang draf",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-CCR-012', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-CCR-012');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{other_maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}/{{draft_id}}/discard",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "path": [
+                    "{{draft_id}}",
+                    "discard"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N32 Draf tidak muncul di daftar maker lain",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode 00', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('00');",
+                      "});",
+                      "const data = pm.response.json().data;",
+                      "pm.test('draf maker tidak terlihat', () => {",
+                      "    pm.expect(data.items.map((item) => item.draft_id)).to.not.include(pm.collectionVariables.get('draft_id'));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{other_maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}?page_size=100",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "query": [
+                    {
+                      "key": "page_size",
+                      "value": "100"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N33 Pemilik masih bisa membuka draf",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode 00', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('00');",
+                      "});",
+                      "const data = pm.response.json().data;",
+                      "pm.test('revisi 3 dari uji dua tab', () => pm.expect(data.revision).to.eql('3'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}/{{draft_id}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "path": [
+                    "{{draft_id}}"
+                  ]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "2.6 Buang draf dan route",
+          "description": "",
+          "item": [
+            {
+              "name": "N34 Draf yang sudah dibuang tidak bisa dibuka",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-CCR-012', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-CCR-012');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}/{{draft_id_2}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "path": [
+                    "{{draft_id_2}}"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N35 Membuang draf dua kali",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-CCR-012', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-CCR-012');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}/{{draft_id_2}}/discard",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "path": [
+                    "{{draft_id_2}}",
+                    "discard"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N36 draft_id bukan UUID",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200, kode ERR-REQUEST-003', () => {",
+                      "    pm.expect(pm.response.code).to.eql(200);",
+                      "    pm.expect(pm.response.json().code).to.eql('ERR-REQUEST-003');",
+                      "});",
+                      "pm.test('data menunjuk field yang salah', () => {",
+                      "    pm.expect(pm.response.json().data).to.eql({\"draft_id\":\"uuid\"});",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}/42/discard",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "path": [
+                    "42",
+                    "discard"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N37 Method tidak didukung",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 405', () => pm.expect(pm.response.code).to.eql(405));",
+                      "pm.test('bukan respons sukses', () => pm.expect(pm.response.json().code).to.not.eql('00'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}/{{draft_id}}",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "path": [
+                    "{{draft_id}}"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "N38 Route tidak ada",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 404', () => pm.expect(pm.response.code).to.eql(404));",
+                      "pm.test('bukan respons sukses', () => pm.expect(pm.response.json().code).to.not.eql('00'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Authenticated-User",
+                    "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}{{drafts_path}}/{{draft_id}}/tidak-ada",
+                  "host": [
+                    "{{base_url}}{{drafts_path}}"
+                  ],
+                  "path": [
+                    "{{draft_id}}",
+                    "tidak-ada"
+                  ]
+                }
+              },
+              "response": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Bersih-bersih",
+      "description": "Membuang hanya draf yang dibuat run ini.",
+      "item": [
+        {
+          "name": "Buang draf sisa",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200, kode 00', () => {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.json().code).to.eql('00');",
+                  "});",
+                  "const data = pm.response.json().data;",
+                  "const discard = ({ id, user }) => new Promise((resolve, reject) => {",
+                  "    pm.sendRequest({",
+                  "        url: pm.variables.replaceIn('{{base_url}}{{drafts_path}}/') + id + '/discard',",
+                  "        method: 'POST',",
+                  "        header: {",
+                  "            'Content-Type': 'application/json',",
+                  "            'X-Authenticated-User': user,",
+                  "        },",
+                  "        body: { mode: 'raw', raw: '{}' },",
+                  "    }, (err, res) => (err ? reject(err) : resolve(res.json().code)));",
+                  "});",
+                  "pm.test('semua draf sisa terbuang', async () => {",
+                  "    const codes = await Promise.all(JSON.parse(pm.collectionVariables.get('created_drafts')).map(discard));",
+                  "    // ERR-CCR-012: draf sudah dibuang oleh uji sebelumnya.",
+                  "    codes.forEach((code) => pm.expect(code).to.be.oneOf(['00', 'ERR-CCR-012']));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Authenticated-User",
+                "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}{{drafts_path}}",
+              "host": [
+                "{{base_url}}{{drafts_path}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Jumlah draf kembali seperti semula",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200, kode 00', () => {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.json().code).to.eql('00');",
+                  "});",
+                  "const data = pm.response.json().data;",
+                  "pm.test('tidak ada draf tersisa dari run ini', () => {",
+                  "    pm.expect(data.total).to.eql(pm.collectionVariables.get('baseline_total'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Authenticated-User",
+                "value": "{\"identity_id\":\"{{maker}}\",\"aud\":[\"{{bank_audience}}\"]}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}{{drafts_path}}",
+              "host": [
+                "{{base_url}}{{drafts_path}}"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

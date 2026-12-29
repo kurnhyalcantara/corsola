@@ -6,8 +6,9 @@ Kebutuhannya ada di PRD Modul Corporate
 (`../docs/cash-management-project/corporate-module-prd_id.md`), aturan umumnya di
 Konvensi Platform.
 
-Saat ini baru kerangka dari template temtem. Endpoint, RPC, dan event Corporate
-belum ada.
+Saat ini baru tersedia endpoint draf (API-CORP-13 sampai 17). Endpoint lain, RPC, dan
+event Corporate belum ada. Draf butuh `CheckPermission` dari Authority; selama RPC itu
+belum terjangkau, semua permintaan ditolak dengan `ERR-CCR-008`.
 
 ## Prasyarat
 
@@ -21,7 +22,7 @@ Buat database `corsola`, jalankan berkas di `migrations/` sesuai urutan nomornya
 dengan client PostgreSQL apa pun, lalu:
 
 ```sh
-cp config/config.example.yaml config/config.yaml   # sesuaikan user dan password
+cp config/config.example.yaml config/config.yaml   # sesuaikan user, password, dan kunci enkripsi
 make run
 curl -i localhost:9100/readyz
 ```
@@ -38,7 +39,7 @@ internal/
 ├── repository/        # port outbound dan adapternya
 │   ├── postgres/      #   data utama
 │   ├── outbox/        #   event
-│   ├── vault/         #   enkripsi data pribadi
+│   ├── crypto/        #   enkripsi data pribadi (AES-256-GCM)
 │   └── grpcclient/    #   Identity, Authority
 └── delivery/          # adapter inbound: http, grpc, event, dto, mapper
     └── scheduler/     #   onboarding worker, kedaluwarsa pengajuan
@@ -70,6 +71,45 @@ Config hanya dibaca dari file YAML, tanpa environment variable. Pilih file lain
 dengan `--config`. Field dijelaskan di `config/config.example.yaml`; field yang
 tidak dikenal atau nilai yang salah membuat service gagal start. `config.yaml`
 memuat secret dan tidak di-commit.
+
+### Kunci enkripsi
+
+Data pribadi dienkripsi dengan kunci di `encryption.keys`. Buat kunci baru dengan
+`openssl rand -base64 32`. Untuk mengganti kunci, tambahkan ID baru lalu ubah
+`active_key`; kunci lama tetap diperlukan selama masih ada data yang memakainya.
+Kunci yang hilang membuat datanya tidak dapat dibuka lagi.
+
+## Test repository
+
+Test di `internal/repository/postgres` dilewati kecuali `CORSOLA_TEST_DATABASE_URL`
+menunjuk ke database khusus test yang sudah dimigrasi:
+
+```sh
+CORSOLA_TEST_DATABASE_URL=postgres://corsola_app@localhost:55432/corsola go test ./internal/repository/postgres
+```
+
+## Test E2E
+
+`test/postman` berisi collection untuk endpoint draf, kasus positif dan negatif. Selama
+Authority belum menyediakan `CheckPermission`, jalankan penggantinya di alamat
+`authority.addr`:
+
+```sh
+go run ./test/authoritystub -addr 127.0.0.1:9091
+make run
+```
+
+Di Postman, impor kedua file, pilih environment `corsola lokal`, lalu jalankan seluruh
+collection berurutan. Dari terminal:
+
+```sh
+postman collection run test/postman/corsola-drafts.postman_collection.json \
+  -e test/postman/corsola-local.postman_environment.json --no-report-events
+```
+
+Setiap run memakai maker acak dan membuang draf yang dibuatnya. Dengan Authority asli, isi
+`maker_id` dan `other_maker_id` dengan identity yang berizin, `denied_identity` dengan yang
+tidak berizin, dan `authority_stub` dengan `false`.
 
 ## Perintah
 

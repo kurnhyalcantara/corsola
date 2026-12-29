@@ -36,3 +36,12 @@ redis:
 kafka:
   enabled: false # false = event tetap ditulis ke outbox, tetapi belum dikirim
   brokers: [localhost:9092] # di Docker: [koer-kafka:9092]
+
+encryption: # AES-256-GCM untuk data pribadi (kolom _enc)
+  active_key: k1 # dipakai mengenkripsi; kunci lain hanya untuk membuka data lama
+  keys:
+    k1: "" # openssl rand -base64 32; jangan sampai hilang
+
+authority: # cek izin, tanpa cache; bila tidak terjangkau, aksi ditolak
+  addr: localhost:9091 # gRPC aurorus; di Docker: aurorus:9090
+  timeout: 2s

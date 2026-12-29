@@ -18,7 +18,7 @@ func newRootCmd() *cobra.Command {
 	var configPath string
 	root := &cobra.Command{
 		Use:           "corsola",
-		Short:         "Template service for the cash management platform",
+		Short:         "Corporate management service for the cash management platform",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
