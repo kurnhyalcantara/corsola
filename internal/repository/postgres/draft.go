@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -150,6 +151,19 @@ func (r *DraftRepository) Delete(ctx context.Context, id, makerID string) error 
 		return domain.ErrDraftNotFound
 	}
 	return nil
+}
+
+func (r *DraftRepository) DeleteUnchangedSince(ctx context.Context, cutoff time.Time, limit int) (deleted int, err error) {
+	tag, err := postgres.Conn(ctx, r.pool).Exec(ctx,
+		`DELETE FROM change_request_drafts WHERE id = ANY (ARRAY(
+		    SELECT id FROM change_request_drafts WHERE updated_at < $1
+		    ORDER BY updated_at LIMIT $2 FOR UPDATE SKIP LOCKED))`, cutoff, limit)
+	if err != nil {
+		err = fmt.Errorf("draft repository: delete unchanged: %w", err)
+		return
+	}
+	deleted = int(tag.RowsAffected())
+	return
 }
 
 func draftContentRef(id string) []byte {

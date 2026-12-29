@@ -6,7 +6,8 @@ Kebutuhannya ada di PRD Modul Corporate
 (`../docs/cash-management-project/corporate-module-prd_id.md`), aturan umumnya di
 Konvensi Platform.
 
-Saat ini baru tersedia endpoint draf (API-CORP-13 sampai 17). Endpoint lain, RPC, dan
+Saat ini baru tersedia endpoint draf (API-CORP-13 sampai 17) dan job yang setiap jam
+menghapus draf yang tidak diubah selama 30 hari. Endpoint lain, RPC, dan
 event Corporate belum ada. Draf butuh `CheckPermission` dari Authority; selama RPC itu
 belum terjangkau, semua permintaan ditolak dengan `ERR-CCR-008`.
 
@@ -42,7 +43,7 @@ internal/
 │   ├── crypto/        #   enkripsi data pribadi (AES-256-GCM)
 │   └── grpcclient/    #   Identity, Authority
 └── delivery/          # adapter inbound: http, grpc, event, dto, mapper
-    └── scheduler/     #   onboarding worker, kedaluwarsa pengajuan
+    └── scheduler/     #   job berkala: hapus draf lama; nanti onboarding worker, kedaluwarsa pengajuan
 migrations/            # SQL, dijalankan manual
 deployment/            # Dockerfile dan Compose
 ```

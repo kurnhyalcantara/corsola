@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kurnhyalcantara/kingler/pkg/authuser"
 	"github.com/kurnhyalcantara/kingler/pkg/errcatalog"
@@ -76,6 +77,10 @@ func (f fakeDrafts) Delete(ctx context.Context, id, makerID string) error {
 	}
 	delete(f, id)
 	return nil
+}
+
+func (fakeDrafts) DeleteUnchangedSince(context.Context, time.Time, int) (deleted int, err error) {
+	return
 }
 
 func (f fakeAuthority) CheckPermission(context.Context, repository.PermissionCheck) (repository.PermissionDecision, error) {
