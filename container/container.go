@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,6 +29,7 @@ import (
 
 	"github.com/kurnhyalcantara/corsola/config"
 	_httphandler "github.com/kurnhyalcantara/corsola/internal/delivery/http"
+	"github.com/kurnhyalcantara/corsola/internal/delivery/scheduler"
 	_repocrypto "github.com/kurnhyalcantara/corsola/internal/repository/crypto"
 	_grpcclient "github.com/kurnhyalcantara/corsola/internal/repository/grpcclient"
 	_repostore "github.com/kurnhyalcantara/corsola/internal/repository/postgres"
@@ -116,6 +118,9 @@ func (c *Container) registerDrafts(router chi.Router, rd *httpapi.Renderer, pool
 		Log:       c.Log,
 	})
 	_httphandler.NewDraftHandler(drafts).Register(router, rd)
+	c.Workers = append(c.Workers, scheduler.Worker(scheduler.Job{
+		Name: "delete-expired-drafts", Interval: time.Hour, Timeout: 30 * time.Second, Run: drafts.DeleteExpired,
+	}, c.Log))
 	return nil
 }
 

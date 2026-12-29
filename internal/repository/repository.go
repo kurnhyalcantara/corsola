@@ -3,6 +3,7 @@ package repository
 
 import (
 	"context"
+	"time"
 
 	"github.com/kurnhyalcantara/corsola/internal/domain"
 )
@@ -14,6 +15,8 @@ type (
 		List(ctx context.Context, makerID string, limit, offset int) (drafts []domain.Draft, total int, err error)
 		Update(ctx context.Context, draft domain.Draft) error
 		Delete(ctx context.Context, id, makerID string) error
+		// DeleteUnchangedSince menghapus paling banyak limit draf milik siapa pun.
+		DeleteUnchangedSince(ctx context.Context, cutoff time.Time, limit int) (deleted int, err error)
 	}
 
 	CryptoPort interface {

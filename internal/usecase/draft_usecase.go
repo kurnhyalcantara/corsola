@@ -14,6 +14,8 @@ const (
 	defaultPageSize = 20
 	maxPageSize     = 100
 	maxPage         = 1_000_000 // mencegah offset meluap
+
+	expiredDraftBatch = 500
 )
 
 type (
@@ -136,6 +138,27 @@ func (u *DraftUsecase) Discard(ctx context.Context, id, makerID string) error {
 		return err
 	}
 	return u.deps.Drafts.Delete(ctx, id, makerID)
+}
+
+// DeleteExpired dijalankan scheduler, jadi tidak memeriksa izin. Draf dihapus bertahap agar
+// transaksinya pendek; bila gagal di tengah, sisanya dihapus pada jadwal berikutnya.
+func (u *DraftUsecase) DeleteExpired(ctx context.Context) error {
+	cutoff, total := time.Now().Add(-domain.DraftRetention), 0
+	defer func() {
+		if total > 0 {
+			u.deps.Log.InfoContext(ctx, "expired drafts deleted", "count", total)
+		}
+	}()
+	for {
+		deleted, err := u.deps.Drafts.DeleteUnchangedSince(ctx, cutoff, expiredDraftBatch)
+		if err != nil {
+			return err
+		}
+		total += deleted
+		if deleted < expiredDraftBatch {
+			return nil
+		}
+	}
 }
 
 func (u *DraftUsecase) authorize(ctx context.Context, makerID string) error {

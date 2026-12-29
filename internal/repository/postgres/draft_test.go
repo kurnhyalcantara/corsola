@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -156,4 +157,48 @@ func TestUnknownCorporateIsRejected(t *testing.T) {
 	saved := create(t, r, d.MakerID, time.Now())
 	noErr(t, saved.Update(d.MakerID, 1, d.Type, d.CorporateID, d.Content, time.Now()))
 	wantErr(t, r.Update(t.Context(), saved), domain.ErrDraftCorporateUnknown)
+}
+
+func TestDeleteUnchangedSince(t *testing.T) {
+	r, pool := newRepository(t)
+	maker, now := uuid.NewString(), time.Now()
+	t.Cleanup(func() {
+		_, err := pool.Exec(context.Background(), `DELETE FROM change_request_drafts WHERE maker_id = $1`, maker)
+		noErr(t, err)
+	})
+	// Batas di masa lampau yang jauh, agar draf dari test lain tidak ikut terhapus.
+	cutoff := now.Add(-100 * 365 * 24 * time.Hour)
+	for i := range 3 {
+		create(t, r, maker, cutoff.Add(-time.Duration(i+1)*time.Hour))
+	}
+	atCutoff := create(t, r, maker, cutoff)
+	resaved := create(t, r, maker, cutoff.Add(-time.Hour))
+	noErr(t, resaved.Update(maker, 1, resaved.Type, "", resaved.Content, now))
+	noErr(t, r.Update(t.Context(), resaved))
+
+	// Draf yang sedang disimpan maker (terkunci) dilewati tanpa menunggu.
+	locked := create(t, r, maker, cutoff.Add(-24*time.Hour))
+	tx, err := pool.Begin(t.Context())
+	noErr(t, err)
+	defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+	_, err = tx.Exec(t.Context(), `UPDATE change_request_drafts SET updated_at = now() WHERE id = $1`, locked.ID)
+	noErr(t, err)
+
+	for _, want := range []int{2, 1, 0} {
+		deleted, err := r.DeleteUnchangedSince(t.Context(), cutoff, 2)
+		noErr(t, err)
+		if deleted != want {
+			t.Errorf("deleted = %d, want %d", deleted, want)
+		}
+	}
+	noErr(t, tx.Commit(t.Context()))
+	deleted, err := r.DeleteUnchangedSince(t.Context(), cutoff, 2)
+	noErr(t, err)
+	if deleted != 0 {
+		t.Error("a draft saved during the cleanup was deleted")
+	}
+	for _, d := range []domain.Draft{atCutoff, resaved, locked} {
+		_, err = r.Get(t.Context(), d.ID, maker)
+		noErr(t, err)
+	}
 }

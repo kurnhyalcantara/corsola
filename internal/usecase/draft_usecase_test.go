@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/kurnhyalcantara/corsola/internal/domain"
 	"github.com/kurnhyalcantara/corsola/internal/repository"
@@ -17,6 +19,9 @@ type (
 		calls         int
 		limit, offset int
 		updateErr     error
+		batches       []int // hasil DeleteUnchangedSince berurutan, lalu deleteErr
+		deleteErr     error
+		cutoff        time.Time
 	}
 
 	fakeAuthority struct {
@@ -63,6 +68,16 @@ func (f *fakeDrafts) Delete(ctx context.Context, id, makerID string) error {
 	}
 	delete(f.rows, id)
 	return nil
+}
+
+func (f *fakeDrafts) DeleteUnchangedSince(_ context.Context, cutoff time.Time, _ int) (deleted int, err error) {
+	f.calls++
+	f.cutoff = cutoff
+	if len(f.batches) == 0 {
+		return 0, f.deleteErr
+	}
+	deleted, f.batches = f.batches[0], f.batches[1:]
+	return
 }
 
 func (f *fakeAuthority) CheckPermission(_ context.Context, check repository.PermissionCheck) (repository.PermissionDecision, error) {
@@ -188,6 +203,36 @@ func TestListPaging(t *testing.T) {
 			wantErr(t, err, nil)
 			if drafts.limit != tt.limit || drafts.offset != tt.offset || page.PageSize != tt.limit {
 				t.Errorf("limit = %d, offset = %d, page = %+v", drafts.limit, drafts.offset, page)
+			}
+		})
+	}
+}
+
+func TestDeleteExpired(t *testing.T) {
+	down := errors.New("database down")
+	for name, tt := range map[string]struct {
+		batches []int
+		err     error
+		calls   int
+		log     string
+	}{
+		"nothing expired":  {[]int{0}, nil, 1, ""},
+		"several batches":  {[]int{500, 500, 3}, nil, 3, "count=1003"},
+		"fails after some": {[]int{500}, down, 2, "count=500"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logs strings.Builder
+			drafts, authority := &fakeDrafts{batches: tt.batches, deleteErr: tt.err}, &fakeAuthority{}
+			uc := NewDraftUsecase(DraftDeps{Drafts: drafts, Authority: authority, Log: slog.New(slog.NewTextHandler(&logs, nil))})
+			wantErr(t, uc.DeleteExpired(t.Context()), tt.err)
+			if drafts.calls != tt.calls || len(authority.checks) != 0 {
+				t.Errorf("calls = %d, want %d; permission checks = %d, want 0", drafts.calls, tt.calls, len(authority.checks))
+			}
+			if age := time.Since(drafts.cutoff); age < 30*24*time.Hour || age > 30*24*time.Hour+time.Minute {
+				t.Errorf("cutoff is %v ago, want 30 days", age)
+			}
+			if (tt.log == "") != (logs.String() == "") || !strings.Contains(logs.String(), tt.log) {
+				t.Errorf("logs = %q, want %q", logs.String(), tt.log)
 			}
 		})
 	}
